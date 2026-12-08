@@ -9,6 +9,7 @@ import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/plugin/pl_player/models/audio_output_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/hwdec_type.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
+import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -458,6 +459,24 @@ Future<void> _showHwDecDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
+  if (DeviceUtils.isPen) {
+    final res = await showDialog<String>(
+      context: context,
+      builder: (context) => SelectDialog<String>(
+        title: '硬解模式',
+        value: Pref.hardwareDecoding,
+        values: const [
+          ('rkmpp-copy', 'Rockchip 硬解（推荐）'),
+          ('no', '软件解码（较耗电）'),
+        ],
+      ),
+    );
+    if (res != null) {
+      await GStorage.setting.put(SettingBoxKey.hardwareDecoding, res);
+      setState();
+    }
+    return;
+  }
   final res = await showDialog<List<String>>(
     context: context,
     builder: (context) => OrderedMultiSelectDialog<String>(

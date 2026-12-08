@@ -4,6 +4,11 @@ description: A new Flutter project.
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: "none" # Remove this line if you wish to publish to pub.dev
 
+hooks:
+  user_defines:
+    cnativeapi:
+      sysroot: /opt/pen-mobile-build/sysroot
+
 # The following defines the version and build number for your application.
 # A version number is three numbers separated by dots, like 1.2.43
 # followed by an optional build number separated by a +.
@@ -180,6 +185,8 @@ dependencies:
   window_manager: ^0.6.0
 
 dependency_overrides:
+  cnativeapi:
+    path: ports/cnativeapi
   flutter_inappwebview_android:
     git:
       url: https://github.com/bggRGjQaUbCoE/flutter_inappwebview.git

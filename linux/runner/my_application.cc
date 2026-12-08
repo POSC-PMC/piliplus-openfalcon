@@ -1,6 +1,8 @@
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
+#include <gdk/gdkkeysyms.h>
+#include <dlfcn.h>
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
 #endif
@@ -12,13 +14,74 @@ void RegisterLinuxContextMenu(FlView* view);
 struct _MyApplication {
   GtkApplication parent_instance;
   char **dart_entrypoint_arguments;
+  int last_width;
+  int last_height;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+static gboolean pen_back_key_cb(GtkWidget *, GdkEventKey *event, gpointer) {
+  if (!g_getenv("PILIPLUS_PEN") || event->keyval != GDK_KEY_Back) return FALSE;
+  // The desktop delivers XF86Back. PiliPlus already routes Escape through
+  // its dialog, PopScope and Navigator back handler.
+  if (event->type == GDK_KEY_PRESS) g_message("PILIPLUS_BACK received");
+  event->keyval = GDK_KEY_Escape;
+  event->hardware_keycode = 9;  // evdev KEY_ESC + XKB offset.
+  return FALSE;
+}
+
+static gboolean pen_touch_event_cb(GtkWidget*, GdkEvent* event, gpointer data) {
+  if (event->type == GDK_TOUCH_CANCEL ||
+      (event->type == GDK_FOCUS_CHANGE && !event->focus_change.in)) {
+    fl_method_channel_invoke_method(FL_METHOD_CHANNEL(data), "cancel", nullptr,
+                                    nullptr, nullptr, nullptr);
+  }
+  return FALSE;
+}
+
+static void watch_pen_touch(GtkWidget* widget, gpointer channel) {
+  if (GTK_IS_EVENT_BOX(widget)) {
+    g_signal_connect_object(widget, "event", G_CALLBACK(pen_touch_event_cb),
+                            G_OBJECT(channel), G_CONNECT_DEFAULT);
+  } else if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_foreach(GTK_CONTAINER(widget), watch_pen_touch, channel);
+  }
+}
+
+static void log_gl_renderer(GtkWidget *widget, gpointer) {
+  if (GTK_IS_GL_AREA(widget)) {
+    gtk_gl_area_make_current(GTK_GL_AREA(widget));
+    if (!gtk_gl_area_get_error(GTK_GL_AREA(widget))) {
+      auto get_string = reinterpret_cast<const unsigned char *(*)(unsigned)>(
+          dlsym(RTLD_DEFAULT, "glGetString"));
+      if (get_string) g_message("PILIPLUS_GL renderer=%s version=%s",
+          get_string(0x1F01), get_string(0x1F02));
+    }
+  }
+  if (GTK_IS_CONTAINER(widget))
+    gtk_container_foreach(GTK_CONTAINER(widget), log_gl_renderer, nullptr);
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication *self, FlView *view) {
+  (void)self;
+  g_message("PILIPLUS_FIRST_FRAME width=%d height=%d",
+            gtk_widget_get_allocated_width(GTK_WIDGET(view)),
+            gtk_widget_get_allocated_height(GTK_WIDGET(view)));
+  log_gl_renderer(GTK_WIDGET(view), nullptr);
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+}
+
+static void size_allocate_cb(GtkWidget *widget, GtkAllocation *allocation,
+                             gpointer data) {
+  (void)widget;
+  MyApplication *self = MY_APPLICATION(data);
+  if (self->last_width == allocation->width &&
+      self->last_height == allocation->height) return;
+  self->last_width = allocation->width;
+  self->last_height = allocation->height;
+  g_message("PILIPLUS_VIEWPORT width=%d height=%d", allocation->width,
+            allocation->height);
 }
 
 // Implements GApplication::activate.
@@ -36,6 +99,8 @@ static void my_application_activate(GApplication *application) {
 
   GtkWindow *window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  g_signal_connect(window, "key-press-event", G_CALLBACK(pen_back_key_cb), nullptr);
+  g_signal_connect(window, "key-release-event", G_CALLBACK(pen_back_key_cb), nullptr);
 
   // Use a header bar when running in GNOME as this is the common style used
   // by applications and is the setup most users will be using (e.g. Ubuntu
@@ -46,6 +111,7 @@ static void my_application_activate(GApplication *application) {
   // if future cases occur).
 
   const gboolean use_header_bar = [window]() -> gboolean {
+    if (g_getenv("PILIPLUS_PEN")) return FALSE;
     if (g_file_test(g_build_filename(g_get_user_data_dir(),
                                      "com.example.piliplus", "use_ssd", NULL),
                     G_FILE_TEST_EXISTS))
@@ -73,7 +139,13 @@ static void my_application_activate(GApplication *application) {
     gtk_window_set_title(window, "piliplus");
   }
 
-  gtk_window_set_default_size(window, 1280, 720);
+  if (g_getenv("PILIPLUS_PEN")) {
+    // Let the compositor's visible output and rotation determine the size.
+    gtk_window_set_decorated(window, FALSE);
+    gtk_window_fullscreen(window);
+  } else {
+    gtk_window_set_default_size(window, 1280, 720);
+  }
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_enable_impeller(project, FALSE);// Disable Impeller on Linux due to current stability issues.
@@ -82,6 +154,17 @@ static void my_application_activate(GApplication *application) {
       project, self->dart_entrypoint_arguments);
 
   FlView *view = fl_view_new(project);
+  if (g_getenv("PILIPLUS_PEN")) {
+    g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+    FlMethodChannel* channel = fl_method_channel_new(
+        fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+        "piliplus/pen_touch", FL_METHOD_CODEC(codec));
+    g_object_set_data_full(G_OBJECT(view), "pen-touch-channel", channel, g_object_unref);
+    watch_pen_touch(GTK_WIDGET(view), channel);
+    g_signal_connect_object(window, "focus-out-event", G_CALLBACK(pen_touch_event_cb),
+                            G_OBJECT(channel), G_CONNECT_DEFAULT);
+  }
+  g_signal_connect(view, "size-allocate", G_CALLBACK(size_allocate_cb), self);
   GdkRGBA background_color;
   // Background defaults to black, override it here if necessary, e.g. #00000000
   // for transparent.

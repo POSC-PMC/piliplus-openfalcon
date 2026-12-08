@@ -9,7 +9,7 @@ import 'package:flutter/services.dart'
 bool _isDesktopFullScreen = false;
 
 void enterDesktopFullScreen({bool inAppFullScreen = false}) {
-  if (!inAppFullScreen && !_isDesktopFullScreen) {
+  if (!DeviceUtils.isPen && !inAppFullScreen && !_isDesktopFullScreen) {
     WindowController.instance.window?.isFullScreen = _isDesktopFullScreen =
         true;
   }

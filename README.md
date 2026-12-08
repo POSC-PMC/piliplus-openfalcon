@@ -1,3 +1,5 @@
+**词典笔移植分支** · 感谢 PiliPlus、PiliPala 与 PiliPalaX 作者和贡献者。这里维护窄屏播放与 RK3562 适配。[PiliPlus 原仓库](https://github.com/bggRGjQaUbCoE/PiliPlus) · [基线、构建与 PR](PEN_PORT.md)
+
 <div align="center">
     <img width="200" height="200" src="assets/images/logo/logo.png">
 </div>

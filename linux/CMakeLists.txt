@@ -9,6 +9,10 @@ set(BINARY_NAME "piliplus")
 # https://wiki.gnome.org/HowDoI/ChooseApplicationID
 set(APPLICATION_ID "com.example.piliplus")
 
+# Use the system allocator in the embedded cross build. The upstream optional
+# mimalloc custom command invokes a host-native sub-build.
+set(MIMALLOC_USE_STATIC_LIBS OFF CACHE BOOL "Use the target system allocator" FORCE)
+
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
 cmake_policy(SET CMP0063 NEW)
@@ -80,7 +84,7 @@ include(flutter/generated_plugins.cmake)
 # By default, "installing" just makes a relocatable bundle in the build
 # directory.
 set(BUILD_BUNDLE_DIR "${PROJECT_BINARY_DIR}/bundle")
-if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT OR FLUTTER_TARGET_PLATFORM_SYSROOT)
   set(CMAKE_INSTALL_PREFIX "${BUILD_BUNDLE_DIR}" CACHE PATH "..." FORCE)
 endif()
 

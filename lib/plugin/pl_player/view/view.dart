@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:PiliPlus/utils/device_utils.dart';
 
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/constants.dart';
@@ -49,6 +50,7 @@ import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/forward_seek.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/mpv_convert_webp.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/player_time_display.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
@@ -378,6 +380,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   @override
   void dispose() {
     removeObserverMobile(this);
+    if (_longPressPointer case final pointer?) _releasePointerHold(pointer);
     _danmakuListener?.cancel();
     _tapGestureRecognizer.dispose();
     _longPressRecognizer?.dispose();
@@ -1169,14 +1172,17 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   }
 
   LongPressGestureRecognizer? _longPressRecognizer;
+  int? _longPressPointer;
   LongPressGestureRecognizer get longPressRecognizer => _longPressRecognizer ??=
       LongPressGestureRecognizer(
           duration: plPlayerController.enableTapDm
               ? const Duration(milliseconds: 300)
               : null,
         )
-        ..onLongPressStart = ((_) =>
-            plPlayerController.setLongPressStatus(true))
+        ..onLongPressStart = ((_) {
+          _longPressPointer = _longPressRecognizer?.primaryPointer;
+          plPlayerController.setLongPressStatus(true);
+        })
         ..onLongPressEnd = ((_) => plPlayerController.setLongPressStatus(false))
         ..onLongPressCancel = (() =>
             plPlayerController.setLongPressStatus(false));
@@ -1203,6 +1209,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   (bool, bool)? _pendingFullScreenToggle;
 
   void _onPointerDown(PointerDownEvent event) {
+    if (DeviceUtils.isPen && !plPlayerController.showControls.value) {
+      plPlayerController.refreshPenVolume();
+    }
     if (PlatformUtils.isDesktop) {
       final buttons = event.buttons;
       final isSecondaryBtn = buttons == kSecondaryMouseButton;
@@ -1237,6 +1246,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   }
 
   void _onPointerUp(PointerUpEvent event) {
+    _releasePointerHold(event.pointer);
     final pending = _pendingFullScreenToggle;
     if (pending == null || event.buttons != 0) {
       return;
@@ -1254,7 +1264,14 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
+    _releasePointerHold(event.pointer);
     _pendingFullScreenToggle = null;
+  }
+
+  void _releasePointerHold(int pointer) {
+    if (pointer != _longPressPointer) return;
+    _longPressPointer = null;
+    plPlayerController.setLongPressStatus(false);
   }
 
   void _onPointerPanZoomUpdate(PointerPanZoomUpdateEvent event) {
@@ -2024,6 +2041,14 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             child: Obx(
               () {
                 final videoFit = plPlayerController.videoFit.value;
+                if (DeviceUtils.isPen) {
+                  final fitToView = (videoFit == .contain || videoFit == .scaleDown) &&
+                      !showRestoreScaleBtn.value;
+                  final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+                  plPlayerController.setPenFitViewport(fitToView
+                      ? Size(maxWidth * pixelRatio, maxHeight * pixelRatio)
+                      : null);
+                }
                 return Transform.flip(
                   flipX: plPlayerController.flipX.value,
                   flipY: plPlayerController.flipY.value,

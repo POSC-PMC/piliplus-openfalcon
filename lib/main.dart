@@ -37,6 +37,7 @@ import 'package:catcher_2/catcher_2.dart';
 import 'package:collection/collection.dart';
 import 'package:dynamic_color/dynamic_color.dart' show DynamicColorPlugin;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -93,6 +94,26 @@ Future<void> _initAppPath() async {
 
 void main() async {
   ScaledWidgetsFlutterBinding.ensureInitialized();
+  if (DeviceUtils.isPen) {
+    // Wayland can cancel the seat's contacts when a surface loses its grab.
+    // The bundled Linux embedder forwards GTK touch END but ignores CANCEL.
+    final touches = <int>{};
+    final binding = GestureBinding.instance;
+    binding.pointerRouter.addGlobalRoute((event) {
+      if (event.kind != PointerDeviceKind.touch) return;
+      if (event is PointerDownEvent) touches.add(event.pointer);
+      if (event is PointerUpEvent || event is PointerCancelEvent ||
+          event is PointerRemovedEvent) touches.remove(event.pointer);
+    });
+    const MethodChannel('piliplus/pen_touch').setMethodCallHandler((call) async {
+      if (call.method == 'cancel') {
+        for (final pointer in touches.toList()) {
+          binding.cancelPointer(pointer);
+        }
+        touches.clear();
+      }
+    });
+  }
   MediaKit.ensureInitialized();
   await _initAppPath();
   try {
@@ -203,16 +224,20 @@ void main() async {
       // macOS 隐藏标题栏时改用 contentUnderTitleBar，保持窗口可拖动
       final useContentUnderTitleBar = Platform.isMacOS && !showTitleBar;
       window
-        ..titleBarStyle = useContentUnderTitleBar || showTitleBar
-            ? .normal
-            : .hidden
-        ..isWindowControlButtonsVisible = true
-        ..bounds = calcWindowBounds()
         ..minimumSize = DeviceUtils.desktopMinSize
         ..isVisibleInTaskbar = true
         ..title = Constants.appName;
-      if (useContentUnderTitleBar) window.setContentUnderTitleBar(true);
-      if (Pref.isWindowMaximized) window.maximize();
+      // The pen runner owns the borderless fullscreen window from first map.
+      if (!DeviceUtils.isPen) {
+        window
+          ..titleBarStyle = useContentUnderTitleBar || showTitleBar
+              ? .normal
+              : .hidden
+          ..isWindowControlButtonsVisible = true
+          ..bounds = calcWindowBounds();
+        if (useContentUnderTitleBar) window.setContentUnderTitleBar(true);
+        if (Pref.isWindowMaximized) window.maximize();
+      }
       void show([_]) => window
         ..focus()
         ..show();

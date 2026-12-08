@@ -7,7 +7,7 @@ import 'package:nativeapi/nativeapi.dart' as nativeapi show Size;
 import 'package:win32/win32.dart' as kernel32;
 
 abstract final class DeviceUtils {
-  static final int sdkInt = AndroidHelper.sdkInt();
+  static final int sdkInt = Platform.isAndroid ? AndroidHelper.sdkInt() : 0;
 
   static final isChromeOS = Platform.isAndroid && AndroidHelper.isChromeOS;
 
@@ -38,5 +38,8 @@ abstract final class DeviceUtils {
     }
   }
 
-  static const desktopMinSize = nativeapi.Size(width: 400, height: 720);
+  static const isPen = bool.fromEnvironment('PILIPLUS_PEN');
+  static const desktopMinSize = isPen
+      ? nativeapi.Size(width: 1, height: 1)
+      : nativeapi.Size(width: 400, height: 720);
 }

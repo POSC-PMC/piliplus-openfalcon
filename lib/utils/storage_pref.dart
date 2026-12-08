@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' show min;
 
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart'
     show deviceTouchSlop;
@@ -38,6 +39,7 @@ import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/pen_player_compat.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/utils.dart';
@@ -229,12 +231,12 @@ abstract final class Pref {
 
   static int get defaultVideoQa => _setting.get(
     SettingBoxKey.defaultVideoQa,
-    defaultValue: VideoQuality.super8k.code,
+    defaultValue: DeviceUtils.isPen ? VideoQuality.high720.code : VideoQuality.super8k.code,
   );
 
   static int get defaultVideoQaCellular => _setting.get(
     SettingBoxKey.defaultVideoQaCellular,
-    defaultValue: VideoQuality.high1080.code,
+    defaultValue: DeviceUtils.isPen ? VideoQuality.high720.code : VideoQuality.high1080.code,
   );
 
   static int get defaultAudioQa => _setting.get(
@@ -252,7 +254,9 @@ abstract final class Pref {
     if (codecs is List) {
       return codecs.map((i) => VideoDecodeFormatType.values.byName(i)).toList();
     }
-    return const <VideoDecodeFormatType>[.AVC, .AV1];
+    return DeviceUtils.isPen
+        ? const <VideoDecodeFormatType>[.AVC, .HEVC]
+        : const <VideoDecodeFormatType>[.AVC, .AV1];
   }
 
   static List<VideoDecodeFormatType> get preferCodecsCellular {
@@ -263,13 +267,16 @@ abstract final class Pref {
     return preferCodecs;
   }
 
-  static String get hardwareDecoding => _setting.get(
-    SettingBoxKey.hardwareDecoding,
-    defaultValue: HwDecType.kHwdec,
-  );
+  static String get hardwareDecoding {
+    final String configured = _setting.get(
+      SettingBoxKey.hardwareDecoding,
+      defaultValue: DeviceUtils.isPen ? 'rkmpp-copy' : HwDecType.kHwdec,
+    );
+    return DeviceUtils.isPen ? penHardwareDecoding(configured) : configured;
+  }
 
   static String get videoSync =>
-      _setting.get(SettingBoxKey.videoSync, defaultValue: 'display-resample');
+      _setting.get(SettingBoxKey.videoSync, defaultValue: DeviceUtils.isPen ? 'audio' : 'display-resample');
 
   static String get autosync => _setting.get(
     SettingBoxKey.autosync,
@@ -841,10 +848,10 @@ abstract final class Pref {
       _setting.get(SettingBoxKey.enableLongShowControl, defaultValue: false);
 
   static double get bufferSize =>
-      _setting.get(SettingBoxKey.bufferSize, defaultValue: 4.0);
+      _setting.get(SettingBoxKey.bufferSize, defaultValue: DeviceUtils.isPen ? 8.0 : 4.0);
 
   static double get bufferSec =>
-      _setting.get(SettingBoxKey.bufferSec, defaultValue: 16.0);
+      _setting.get(SettingBoxKey.bufferSec, defaultValue: DeviceUtils.isPen ? 30.0 : 16.0);
 
   /// 直播流前向缓冲区大小（MB），0 表示跟随 [bufferSize] 的两倍
   static double get liveBufferSize =>
@@ -860,9 +867,11 @@ abstract final class Pref {
     return {
       'cache': 'yes',
       'cache-secs': bufSec.toStringAsFixed(3),
-      'demuxer-hysteresis-secs': (bufSec / 1.5).toStringAsFixed(3),
+      if (!DeviceUtils.isPen) 'demuxer-hysteresis-secs': (bufSec / 1.5).toStringAsFixed(3),
       'demuxer-max-bytes': bufSiz,
-      'demuxer-max-back-bytes': bufSiz,
+      'demuxer-max-back-bytes': DeviceUtils.isPen
+          ? (min(bufferSize, 2.0) * 0x100000).toStringAsFixed(0)
+          : bufSiz,
     };
   }
 
@@ -877,7 +886,7 @@ abstract final class Pref {
     final sec = Pref.liveBufferSec;
     if (sec > 0) {
       buffer['cache-secs'] = sec.toStringAsFixed(3);
-      buffer['demuxer-hysteresis-secs'] = (sec / 1.5).toStringAsFixed(3);
+      if (!DeviceUtils.isPen) buffer['demuxer-hysteresis-secs'] = (sec / 1.5).toStringAsFixed(3);
     }
     return buffer;
   }

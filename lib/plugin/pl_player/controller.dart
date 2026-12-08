@@ -1,6 +1,6 @@
 import 'dart:async' show StreamSubscription, Timer;
 import 'dart:convert' show ascii, utf8;
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, pid;
 import 'dart:math' show max, min;
 import 'dart:ui' as ui;
 
@@ -31,6 +31,8 @@ import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/pen_system_volume.dart';
+import 'package:PiliPlus/utils/pen_player_compat.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/asset_utils.dart';
@@ -75,6 +77,7 @@ typedef PlayOwner = ({String tag, Type? type});
 
 class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   Player? _videoPlayerController;
+  String? _lastPenDecoderSignature;
   VideoController? _videoController;
 
   static PlPlayerController? _instance;
@@ -113,7 +116,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   late final RxDouble _longPressSpeed = Pref.longPressSpeedDefault.obs;
 
   final RxDouble volume = RxDouble(
-    PlatformUtils.isDesktop ? Pref.desktopVolume : 1.0,
+    DeviceUtils.isPen ? 0.0 : (PlatformUtils.isDesktop ? Pref.desktopVolume : 1.0),
   );
   final setSystemBrightness = Pref.setSystemBrightness;
 
@@ -262,7 +265,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     return false;
   }
 
-  late final showWindowTitleBar = Pref.showWindowTitleBar;
+  late final showWindowTitleBar = !DeviceUtils.isPen && Pref.showWindowTitleBar;
   late final RxBool isAlwaysOnTop = false.obs;
   void setAlwaysOnTop(bool value, {Window? window}) {
     window ??= WindowController.instance.window;
@@ -477,7 +480,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       : Pref.defaultVideoQa;
   late int cacheAudioQa = Pref.defaultAudioQa;
   bool enableHeart = true;
-  late final String? hwdec = Pref.enableHA ? Pref.hardwareDecoding : null;
+  String? get hwdec => Pref.enableHA ? Pref.hardwareDecoding : null;
 
   late final progressType = Pref.btmProgressBehavior;
   late final enableQuickDouble = Pref.enableQuickDouble;
@@ -842,9 +845,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   Future<Player> _initPlayer() async {
     assert(_videoPlayerController == null);
+    final runtimeDirectory = Platform.environment['XDG_RUNTIME_DIR'];
     final opt = {
       'video-sync': Pref.videoSync,
       if (Platform.isAndroid) 'ao': Pref.audioOutput,
+      if (DeviceUtils.isPen) 'vd-lavc-threads': '2',
+      if (DeviceUtils.isPen) 'stream-lavf-o': penStreamLavfOptions,
+      if (DeviceUtils.isPen && runtimeDirectory != null)
+        'input-ipc-server': '$runtimeDirectory/piliplus-mpv-$pid.sock',
     };
     final autosync = Pref.autosync;
     if (autosync != '0') {
@@ -858,10 +866,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       ),
     );
 
-    // >100% 的音量走 af 增益+限幅，避免直接放大 mpv volume 导致削波
+    if (DeviceUtils.isPen) {
+      // media_kit sets its own timeout after creation, so apply ours afterward.
+      player.setProperty('network-timeout', '10');
+      volume.value = await PenSystemVolume.read() ?? volume.value;
+    }
+    // The pen uses native system volume; keep the media stream at unity gain.
     await setVolumeCapped(
       player,
-      PlatformUtils.isMobile ? Pref.playerVolume / 100 : volume.value,
+      DeviceUtils.isPen ? 1.0 : (PlatformUtils.isMobile ? Pref.playerVolume / 100 : volume.value),
     );
 
     assert(_videoController == null);
@@ -869,11 +882,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _videoController = await VideoController.create(
       player,
       configuration: VideoControllerConfiguration(
-        enableHardwareAcceleration: hwdec != null,
+        enableHardwareAcceleration: DeviceUtils.isPen || hwdec != null,
         androidAttachSurfaceAfterVideoParameters: false,
-        hwdec: hwdec,
+        hwdec: hwdec ?? (DeviceUtils.isPen ? 'no' : null),
       ),
     );
+
+    if (DeviceUtils.isPen) {
+      debugPrint('PILIPLUS_HWDEC requested=${hwdec ?? 'no'} '
+          'configured=${player.getProperty('hwdec')} '
+          'mpv=${player.getProperty('mpv-version')}');
+    }
 
     if (Platform.isAndroid) {
       // Avoid sizing the surface using mpv's idle window between media loads.
@@ -883,6 +902,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     player.setMediaHeader(userAgent: BrowserUa.pc, referer: HttpString.baseUrl);
 
     _startListeners(player);
+    if (DeviceUtils.isPen) {
+      _subscriptions!.add(showControls.listen(_watchPenVolume));
+      _watchPenVolume(showControls.value);
+    }
 
     return player;
   }
@@ -898,6 +921,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     int? rotate,
   ) async {
     isBuffering.value = false;
+    _lastPenDecoderSignature = null;
     _heartDuration = 0;
     danmakuController?.clear();
 
@@ -916,6 +940,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       if (isAnim && superResolutionType.value != .disable) {
         await setShader();
       }
+    }
+
+    if (DeviceUtils.isPen) {
+      // Reused players must pick up settings changed since their first video.
+      player.setProperty('hwdec', hwdec ?? 'no');
     }
 
     final Map<String, String> extras = {
@@ -988,6 +1017,24 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   List<StreamSubscription>? _subscriptions;
+
+  ui.Size? _penFitViewport;
+
+  void setPenFitViewport(ui.Size? viewport) {
+    if (_penFitViewport == viewport) return;
+    _penFitViewport = viewport;
+    final state = _videoPlayerController?.state;
+    if (state != null) _updatePenVideoSize(state.width, state.height);
+  }
+
+  void _updatePenVideoSize(int width, int height) {
+    final screen = WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
+    final viewport = _penFitViewport;
+    final size = penVideoOutputSize(width, height, screen.longestSide,
+        fitWidth: viewport?.width, fitHeight: viewport?.height);
+    if (size == null) return;
+    _videoController?.setSize(width: size.width, height: size.height);
+  }
   final Set<ValueChanged<Duration>> _positionListeners = {};
   final Set<ValueChanged<PlayerStatus>> _statusListeners = {};
 
@@ -1028,6 +1075,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     assert(_subscriptions == null);
     final stream = player.stream;
     _subscriptions = [
+      if (DeviceUtils.isPen)
+        stream.size.listen((size) => _updatePenVideoSize(size.$1, size.$2)),
       /// playing
       stream.playing.listen((bool playing) {
         if (playing) {
@@ -1079,6 +1128,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         final posInSeconds = position.inSeconds;
 
         if (posInSeconds != this.position.value) {
+          if (DeviceUtils.isPen && posInSeconds >= 1 &&
+              (_lastPenDecoderSignature == null || posInSeconds % 30 == 0)) {
+            final codec = player.getProperty('video-codec');
+            final hardware = player.getProperty('hwdec-current');
+            final width = player.getProperty('video-params/w');
+            final height = player.getProperty('video-params/h');
+            final signature = '$codec|$hardware|$width|$height';
+            if (_lastPenDecoderSignature != signature) {
+              _lastPenDecoderSignature = signature;
+              debugPrint('PILIPLUS_DECODER codec=$codec hwdec=$hardware size=${width}x$height');
+            }
+          }
           if (posInSeconds == 0 && playerStatus.isPlaying) {
             _updatePlaybackState(position: position);
           }
@@ -1155,6 +1216,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             }),
           );
         } else if (event.startsWith('Could not open codec')) {
+          if (DeviceUtils.isPen) debugPrint('PILIPLUS_CODEC_ERROR $event');
           SmartDialog.showToast('无法加载解码器, $event，可能会切换至软解');
         } else if (!onlyPlayAudio.value) {
           if (event.startsWith("error running") ||
@@ -1174,6 +1236,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 移除事件监听
   void _removeListeners() {
+    _systemVolumeTimer?.cancel();
+    _systemVolumeTimer = null;
     _subscriptions?.forEach((e) => e.cancel());
     _subscriptions?.clear();
     _subscriptions = null;
@@ -1196,8 +1260,6 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 设置倍速
   Future<void> setPlaybackSpeed(double speed) async {
-    lastPlaybackSpeed = playbackSpeed;
-
     if (speed == _videoPlayerController?.state.rate) return;
 
     await _videoPlayerController?.setRate(speed);
@@ -1270,14 +1332,46 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   final RxBool volumeIndicator = false.obs;
   Timer? volumeTimer;
+  Timer? _systemVolumeTimer;
+  bool _readingSystemVolume = false;
+  int _volumeRevision = 0;
+
+  void _watchPenVolume(bool visible) {
+    _systemVolumeTimer?.cancel();
+    _systemVolumeTimer = null;
+    if (visible) {
+      refreshPenVolume();
+      _systemVolumeTimer = Timer.periodic(
+          const Duration(seconds: 1), (_) => refreshPenVolume());
+    }
+  }
+
+  Future<void> refreshPenVolume() async {
+    if (!DeviceUtils.isPen || _readingSystemVolume || PenSystemVolume.isSetting) return;
+    _readingSystemVolume = true;
+    final revision = _volumeRevision;
+    final owner = _videoPlayerController;
+    try {
+      final level = await PenSystemVolume.read();
+      if (owner != null && identical(owner, _videoPlayerController) &&
+          revision == _volumeRevision && !PenSystemVolume.isSetting && level != null) {
+        volume.value = level;
+      }
+    } finally {
+      _readingSystemVolume = false;
+    }
+  }
   bool volumeInterceptEventStream = false;
 
-  final double maxVolume = PlatformUtils.isDesktop ? Pref.maxVolume : 1.0;
+  final double maxVolume = DeviceUtils.isPen ? 1.0 : (PlatformUtils.isDesktop ? Pref.maxVolume : 1.0);
   Future<void> setVolume(double volume, {bool showIndicator = true}) async {
+    if (DeviceUtils.isPen) _volumeRevision++;
     if (this.volume.value != volume) {
       this.volume.value = volume;
       try {
-        if (PlatformUtils.isDesktop) {
+        if (DeviceUtils.isPen) {
+          await PenSystemVolume.set(volume);
+        } else if (PlatformUtils.isDesktop) {
           await setVolumeCapped(_videoPlayerController, volume);
         } else {
           FlutterVolumeController.updateShowSystemUI(false);
@@ -1295,7 +1389,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     volumeTimer = Timer(const Duration(milliseconds: 200), () {
       volumeIndicator.value = false;
       volumeInterceptEventStream = false;
-      if (PlatformUtils.isDesktop) {
+      if (PlatformUtils.isDesktop && !DeviceUtils.isPen) {
         setting.put(SettingBoxKey.desktopVolume, volume.toPrecision(3));
       }
     });
@@ -1340,28 +1434,33 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   /// 设置长按倍速状态 live模式下禁用
+  Future<void> _pendingHoldSpeed = Future<void>.value();
+  bool _holdSpeedPending = false;
   Future<void> setLongPressStatus(bool val) async {
-    if (isLive) {
-      return;
-    }
-    if (controlsLock.value) {
-      return;
-    }
+    if (val && (isLive || controlsLock.value || !playerStatus.isPlaying)) return;
     if (longPressStatus.value == val) {
       return;
     }
     if (val) {
-      if (playerStatus.isPlaying) {
-        longPressStatus.value = val;
-        HapticFeedback.lightImpact();
-        await setPlaybackSpeed(
-          enableAutoLongPressSpeed ? playbackSpeed * 2 : longPressSpeed,
-        );
+      if (!_holdSpeedPending) lastPlaybackSpeed = playbackSpeed;
+      HapticFeedback.lightImpact();
+    }
+    longPressStatus.value = val;
+    final speed = val
+        ? (enableAutoLongPressSpeed ? lastPlaybackSpeed * 2 : longPressSpeed)
+        : lastPlaybackSpeed;
+    final owner = _videoPlayerController;
+    _holdSpeedPending = true;
+    final change = _pendingHoldSpeed.then((_) async {
+      if (owner != null && identical(owner, _videoPlayerController)) {
+        await setPlaybackSpeed(speed);
       }
-    } else {
-      // if (kDebugMode) debugPrint('$playbackSpeed');
-      longPressStatus.value = val;
-      await setPlaybackSpeed(lastPlaybackSpeed);
+    });
+    final tail = _pendingHoldSpeed = change.then<void>((_) {}, onError: (Object _) {});
+    try {
+      await change;
+    } finally {
+      if (identical(tail, _pendingHoldSpeed)) _holdSpeedPending = false;
     }
   }
 
