@@ -35,6 +35,8 @@ import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:catcher_2/catcher_2.dart';
 import 'package:collection/collection.dart';
+import 'package:device_info_plus/device_info_plus.dart'
+    show DeviceInfoPlusLinuxPlugin;
 import 'package:dynamic_color/dynamic_color.dart' show DynamicColorPlugin;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -45,6 +47,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:openfalcon_flutter_compat/openfalcon_flutter_compat.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
@@ -94,6 +97,10 @@ Future<void> _initAppPath() async {
 
 void main() async {
   ScaledWidgetsFlutterBinding.ensureInitialized();
+  if (DeviceUtils.isOpenFalcon) {
+    OpenFalconCompat.install();
+    DeviceInfoPlusLinuxPlugin.registerWith();
+  }
   if (DeviceUtils.isPen) {
     // Wayland can cancel the seat's contacts when a surface loses its grab.
     // The bundled Linux embedder forwards GTK touch END but ignores CANCEL.
@@ -151,7 +158,9 @@ void main() async {
       );
     }
   } else if (Platform.isMacOS || Platform.isLinux) {
-    await setupServiceLocator();
+    if (!DeviceUtils.isOpenFalcon) {
+      await setupServiceLocator();
+    }
   }
 
   Request();
@@ -161,6 +170,14 @@ void main() async {
   SmartDialog.config.toast = SmartConfigToast(displayType: .onlyRefresh);
 
   FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
+  if (DeviceUtils.isOpenFalcon) {
+    SystemChannels.navigation.setMethodCallHandler((call) async {
+      if (call.method == 'popRoute') {
+        return _handlePopRoute();
+      }
+      return null;
+    });
+  }
 
   if (PlatformUtils.isMobile) {
     SystemChrome.setEnabledSystemUIMode(.edgeToEdge);
@@ -217,7 +234,7 @@ void main() async {
     runApp(const MyApp());
   }
 
-  if (PlatformUtils.isDesktop) {
+  if (PlatformUtils.isDesktop && !DeviceUtils.isOpenFalcon) {
     final window = WindowManager.instance.getCurrent();
     if (window != null) {
       final showTitleBar = Pref.showWindowTitleBar;
@@ -260,23 +277,29 @@ KeyEventResult _onKeyEvent(KeyEvent event) {
 }
 
 void _onBack() {
+  _handlePopRoute();
+}
+
+bool _handlePopRoute() {
   if (SmartDialog.checkExist()) {
     SmartDialog.dismiss();
-    return;
+    return true;
   }
 
   final route = Get.routing.route;
   if (route is GetPageRoute) {
     if (route.popDisposition == .doNotPop) {
       route.onPopInvokedWithResult(false, null);
-      return;
+      return true;
     }
   }
 
-  final navigator = Get.key.currentState!;
-  if (navigator.canPop()) {
+  final navigator = Get.key.currentState;
+  if (navigator != null && navigator.canPop()) {
     navigator.pop();
+    return true;
   }
+  return false;
 }
 
 class MyApp extends StatelessWidget {

@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:PiliPlus/utils/device_utils.dart';
+import 'package:openfalcon_flutter/openfalcon_flutter.dart';
+
 /// Uses the compositor's native speaker control; opening a player only reads it.
 abstract final class PenSystemVolume {
   static int _serial = 0;
@@ -36,6 +39,13 @@ abstract final class PenSystemVolume {
   }
 
   static Future<double?> read() async {
+    if (DeviceUtils.isOpenFalcon) {
+      try {
+        return await OpenFalcon.getVolume();
+      } catch (_) {
+        return null;
+      }
+    }
     try {
       final data = await _request('audio.get', {});
       final level = data['level'];
@@ -50,7 +60,11 @@ abstract final class PenSystemVolume {
     if (!level.isFinite) return Future<void>.error(ArgumentError.value(level));
     _pending++;
     final operation = _writes.then((_) async {
-      await _request('audio.set', {'percent': (level.clamp(0.0, 1.0) * 100).round()});
+      if (DeviceUtils.isOpenFalcon) {
+        await OpenFalcon.setVolume(level);
+      } else {
+        await _request('audio.set', {'percent': (level.clamp(0.0, 1.0) * 100).round()});
+      }
     });
     _writes = operation.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     return operation.whenComplete(() => _pending--);

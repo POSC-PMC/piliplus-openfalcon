@@ -26,7 +26,7 @@ version: 2.2.1+1
 
 environment:
   sdk: ">=3.13.0"
-  flutter: 3.47.9
+  flutter: ">=3.47.5"
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -39,6 +39,10 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  openfalcon_flutter:
+    path: ../openfalcon-sdk/flutter/packages/openfalcon_flutter
+  openfalcon_flutter_compat:
+    path: ../openfalcon-sdk/flutter/packages/openfalcon_flutter_compat
 
   app_links: ^7.1.1
   archive: ^4.0.0

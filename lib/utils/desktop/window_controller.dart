@@ -36,6 +36,7 @@ class WindowController {
   late bool isPlaying = false;
 
   void init() {
+    if (DeviceUtils.isOpenFalcon) return;
     assert(_window == null);
 
     final window = WindowManager.instance.getCurrent();
@@ -174,6 +175,7 @@ class WindowController {
   }
 
   void dispose() {
+    if (DeviceUtils.isOpenFalcon) return;
     _moveTimer?.cancel();
     _resizeTimer?.cancel();
     _window?.removeListener(_windowId!);

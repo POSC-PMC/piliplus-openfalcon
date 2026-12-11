@@ -1318,6 +1318,20 @@ packages:
       url: "https://github.com/bggRGjQaUbCoE/octo_image.git"
     source: git
     version: "2.1.2"
+  openfalcon_flutter:
+    dependency: "direct main"
+    description:
+      path: "../openfalcon-sdk/flutter/packages/openfalcon_flutter"
+      relative: true
+    source: path
+    version: "0.1.0"
+  openfalcon_flutter_compat:
+    dependency: "direct main"
+    description:
+      path: "../openfalcon-sdk/flutter/packages/openfalcon_flutter_compat"
+      relative: true
+    source: path
+    version: "0.1.0"
   package_config:
     dependency: transitive
     description:
@@ -2031,4 +2045,4 @@ packages:
     version: "3.1.4"
 sdks:
   dart: ">=3.13.0 <4.0.0"
-  flutter: "3.47.9"
+  flutter: ">=3.47.5"

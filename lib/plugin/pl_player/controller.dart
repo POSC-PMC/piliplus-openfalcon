@@ -849,6 +849,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     final opt = {
       'video-sync': Pref.videoSync,
       if (Platform.isAndroid) 'ao': Pref.audioOutput,
+      if (DeviceUtils.isOpenFalcon) 'ao': 'alsa',
       if (DeviceUtils.isPen) 'vd-lavc-threads': '2',
       if (DeviceUtils.isPen) 'stream-lavf-o': penStreamLavfOptions,
       if (DeviceUtils.isPen && runtimeDirectory != null)
@@ -884,7 +885,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       configuration: VideoControllerConfiguration(
         enableHardwareAcceleration: DeviceUtils.isPen || hwdec != null,
         androidAttachSurfaceAfterVideoParameters: false,
-        hwdec: hwdec ?? (DeviceUtils.isPen ? 'no' : null),
+        hwdec: hwdec ??
+            (DeviceUtils.isOpenFalcon
+                ? 'rkmpp-copy'
+                : (DeviceUtils.isPen ? 'no' : null)),
       ),
     );
 
@@ -944,7 +948,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
     if (DeviceUtils.isPen) {
       // Reused players must pick up settings changed since their first video.
-      player.setProperty('hwdec', hwdec ?? 'no');
+      player.setProperty(
+        'hwdec',
+        hwdec ?? (DeviceUtils.isOpenFalcon ? 'rkmpp-copy' : 'no'),
+      );
     }
 
     final Map<String, String> extras = {

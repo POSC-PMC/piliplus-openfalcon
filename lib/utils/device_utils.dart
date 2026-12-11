@@ -4,6 +4,7 @@ import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/widgets.dart' show WidgetsBinding, Size;
 import 'package:nativeapi/nativeapi.dart' as nativeapi show Size;
+import 'package:openfalcon_flutter/openfalcon_flutter.dart';
 import 'package:win32/win32.dart' as kernel32;
 
 abstract final class DeviceUtils {
@@ -27,6 +28,10 @@ abstract final class DeviceUtils {
       : 'phone';
 
   static void exitApp() {
+    if (isOpenFalcon) {
+      OpenFalcon.finish();
+      return;
+    }
     if (Platform.isWindows) {
       // flutter_inappwebview
       // 6.2.0-beta.2+ https://github.com/pichillilorenzo/flutter_inappwebview/issues/2482
@@ -38,7 +43,8 @@ abstract final class DeviceUtils {
     }
   }
 
-  static const isPen = bool.fromEnvironment('PILIPLUS_PEN');
+  static const isOpenFalcon = bool.fromEnvironment('OPENFALCON_PEN');
+  static const isPen = bool.fromEnvironment('PILIPLUS_PEN') || isOpenFalcon;
   static const desktopMinSize = isPen
       ? nativeapi.Size(width: 1, height: 1)
       : nativeapi.Size(width: 400, height: 720);

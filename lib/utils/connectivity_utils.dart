@@ -1,11 +1,13 @@
 import 'dart:io' show Platform;
 
+import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:nm/nm.dart';
 
 abstract final class ConnectivityUtils {
   static Future<bool> get isWiFi async {
+    if (DeviceUtils.isOpenFalcon) return true;
     try {
       if (Platform.isLinux) {
         final client = NetworkManagerClient();

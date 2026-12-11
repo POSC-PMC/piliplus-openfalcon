@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
+import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:tray_manager/tray_manager.dart' as tray_manager show Image;
 import 'package:tray_manager/tray_manager.dart';
@@ -21,6 +22,7 @@ class TrayController {
   final bool showTrayIcon = Pref.showTrayIcon;
 
   void init() {
+    if (DeviceUtils.isOpenFalcon) return;
     if (!showTrayIcon) return;
 
     assert(_trayIcon == null);
@@ -81,6 +83,7 @@ class TrayController {
   }
 
   void dispose() {
+    if (DeviceUtils.isOpenFalcon) return;
     if (!showTrayIcon) return;
 
     for (final (item, id) in _trayMenuItems) {

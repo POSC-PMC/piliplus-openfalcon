@@ -1,0 +1,18 @@
+{
+  "appName": "PiliPlus",
+  "appid": "org.openpen.piliplus",
+  "version": "2.2.1",
+  "icon": "assets/images/logo/logo_2.png",
+  "props": {
+    "addDesktop": true,
+    "supportUnInstall": true
+  },
+  "openfalcon": {
+    "runtime": "flutter-v1",
+    "entry": "of_flutter/",
+    "minApiLevel": 1,
+    "designHeight": 266,
+    "permissions": ["storage.shared"],
+    "requires": ["runtime.flutter.v1", "addon.media.mpv.v1"]
+  }
+}

@@ -32,6 +32,7 @@ import 'package:PiliPlus/main.dart' show tmpPadding;
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
+import 'package:openfalcon_flutter_compat/openfalcon_flutter_compat.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
@@ -515,10 +516,15 @@ class _GalleryViewerState extends State<GalleryViewer>
                       _horizontalDragGestureRecognizer,
                   onChangePage: _onChangePage,
                   child: FittedBox(
-                    child: SimpleVideo(
-                      controller: _videoController!,
-                      fill: Colors.transparent,
-                    ),
+                    child: DeviceUtils.isOpenFalcon
+                        ? OpenFalconMpvSoftwareVideo.fromTextureId(
+                            textureIdListenable: _videoController!.id,
+                            fill: Colors.transparent,
+                          )
+                        : SimpleVideo(
+                            controller: _videoController!,
+                            fill: Colors.transparent,
+                          ),
                   ),
                 )
               : const SizedBox.shrink(),

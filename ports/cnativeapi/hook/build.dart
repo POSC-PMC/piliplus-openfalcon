@@ -14,7 +14,8 @@ import 'package:native_toolchain_c/native_toolchain_c.dart';
 
 void main(List<String> args) async {
   await build(args, (input, output) async {
-    if (!input.config.buildCodeAssets) {
+    if (!input.config.buildCodeAssets ||
+        Platform.environment['OPENFALCON_SKIP_CNATIVEAPI'] == '1') {
       return;
     }
     final targetOS = input.config.code.targetOS;
