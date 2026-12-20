@@ -1,12 +1,14 @@
 /// The pen's bundled libmpv 0.35 accepts one hwdec method, not a priority list.
-/// Its verified MPP path copies decoded frames into the libmpv GL renderer.
-String penHardwareDecoding(String configured) {
+/// Callers on OpenFalcon may supply [preferredHwdec] (e.g. `'rkmpp'` when RGA2
+/// zero-copy DRMPRIME blit is available); Denial OS defaults to `'rkmpp-copy'`.
+String penHardwareDecoding(String configured, {String? preferredHwdec}) {
+  final String fallback = preferredHwdec ?? 'rkmpp-copy';
   final method = configured
       .split(',')
       .map((s) => s.trim())
       .firstWhere(
         (s) => s.isNotEmpty,
-        orElse: () => 'rkmpp-copy',
+        orElse: () => fallback,
       );
   return switch (method) {
     'auto' ||
@@ -14,7 +16,7 @@ String penHardwareDecoding(String configured) {
     'auto-copy' ||
     'auto-copy-safe' ||
     'yes' ||
-    'rkmpp' => 'rkmpp-copy',
+    'rkmpp' => fallback,
     _ => method,
   };
 }

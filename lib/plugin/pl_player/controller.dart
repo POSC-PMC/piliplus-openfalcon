@@ -67,6 +67,8 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:native_device_orientation/native_device_orientation.dart';
 import 'package:nativeapi/nativeapi.dart' as nativeapi show Size, Rectangle;
+import 'package:openfalcon_flutter_compat/openfalcon_flutter_compat.dart'
+    show OpenFalconMpvSurfaceController;
 import 'package:path/path.dart' as path;
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -887,7 +889,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         androidAttachSurfaceAfterVideoParameters: false,
         hwdec: hwdec ??
             (DeviceUtils.isOpenFalcon
-                ? 'rkmpp-copy'
+                ? OpenFalconMpvSurfaceController.preferredHwdecMode()
                 : (DeviceUtils.isPen ? 'no' : null)),
       ),
     );
@@ -950,7 +952,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       // Reused players must pick up settings changed since their first video.
       player.setProperty(
         'hwdec',
-        hwdec ?? (DeviceUtils.isOpenFalcon ? 'rkmpp-copy' : 'no'),
+        hwdec ??
+            (DeviceUtils.isOpenFalcon
+                ? OpenFalconMpvSurfaceController.preferredHwdecMode()
+                : 'no'),
       );
     }
 

@@ -4,6 +4,8 @@ import 'dart:math' show min;
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart'
     show deviceTouchSlop;
 import 'package:PiliPlus/common/widgets/pair.dart';
+import 'package:openfalcon_flutter_compat/openfalcon_flutter_compat.dart'
+    show OpenFalconMpvSurfaceController;
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/models/common/bar_hide_type.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamic_badge_mode.dart';
@@ -268,11 +270,18 @@ abstract final class Pref {
   }
 
   static String get hardwareDecoding {
+    final String? preferred = DeviceUtils.isOpenFalcon
+        ? OpenFalconMpvSurfaceController.preferredHwdecMode()
+        : null;
     final String configured = _setting.get(
       SettingBoxKey.hardwareDecoding,
-      defaultValue: DeviceUtils.isPen ? 'rkmpp-copy' : HwDecType.kHwdec,
+      defaultValue: DeviceUtils.isOpenFalcon
+          ? preferred!
+          : (DeviceUtils.isPen ? 'rkmpp-copy' : HwDecType.kHwdec),
     );
-    return DeviceUtils.isPen ? penHardwareDecoding(configured) : configured;
+    return DeviceUtils.isPen
+        ? penHardwareDecoding(configured, preferredHwdec: preferred)
+        : configured;
   }
 
   static String get videoSync =>
